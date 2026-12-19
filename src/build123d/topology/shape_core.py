@@ -1770,6 +1770,10 @@ class Shape(NodeMixin, Generic[TOPODS]):
         common_attrs = attrs1 & attrs2
         common_attrs.discard("_history")  # says how self was made, not target
         common_attrs.discard("_history_at")
+        # says what self was selected from, not target: with it copied, the
+        # sub-shapes of an operation's result name the shape the operation's
+        # input came from as their topo_parent, and fillet() works on that
+        common_attrs.discard("topo_path")
         common_attrs.discard("_NodeMixin__parent")  # membership, not an attribute
         if exceptions is not None:
             common_attrs -= set(exceptions)
