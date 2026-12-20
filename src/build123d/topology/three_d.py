@@ -328,10 +328,20 @@ class Mixin3D(Shape[TOPODS]):
             face (Face, optional): identifies the side where length is measured. The edge(s)
                 must be part of the face
 
+        Raises:
+            ValueError: An edge is not an edge of this shape.
+            ValueError: An edge is not part of the face.
+
         Returns:
             Solid | Part:  Chamfered solid or 3D composite
         """
         edge_list = list(edge_list)
+        # The kernel raises an error of its own for an edge it does not find
+        if not set(edge_list) <= set(self.edges()):
+            raise ValueError(
+                "chamfer takes only Edges of the shape being chamfered: "
+                "select them all from that shape as it is now"
+            )
         if face:
             if any(edge for edge in edge_list if edge not in face.edges()):
                 raise ValueError("Some edges are not part of the face")
@@ -448,11 +458,19 @@ class Mixin3D(Shape[TOPODS]):
             edge_list (Iterable[Edge]): a list of Edge objects, which must belong to this solid
 
         Raises:
+            ValueError: An edge is not an edge of this shape.
             ValueError: The fillet could not be created.
 
         Returns:
             Solid | Part: Filleted solid or 3D composite
         """
+        edge_list = list(edge_list)
+        # The kernel skips an edge it does not find and rounds the rest
+        if not set(edge_list) <= set(self.edges()):
+            raise ValueError(
+                "fillet takes only Edges of the shape being filleted: "
+                "select them all from that shape as it is now"
+            )
         native_edges = [e.wrapped for e in edge_list]
 
         fillet_builder = BRepFilletAPI_MakeFillet(self.wrapped)
