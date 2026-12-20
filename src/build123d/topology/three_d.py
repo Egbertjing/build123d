@@ -2747,7 +2747,8 @@ class Solid(Mixin3D[TopoDS_Solid]):
             Solid with the specified draft angles applied.
 
         Raises:
-            RuntimeError: If draft application fails on any face or during build.
+            ValueError: A face has unsupported geometry.
+            DraftAngleError: If draft application fails on any face or during build.
         """
         valid_geom_types = {GeomType.PLANE, GeomType.CYLINDER, GeomType.CONE}
         for face in faces:
@@ -2777,7 +2778,9 @@ class Solid(Mixin3D[TopoDS_Solid]):
         try:
             draft_angle_builder.Build()
             result = Solid(TopoDS.Solid(draft_angle_builder.Shape()))
-        except StdFail_NotDone as err:
+        except Standard_Failure as err:
+            # Build() can also fail without raising, and then it is asking
+            # for the result that raises, as a Standard_ConstructionError
             raise DraftAngleError(
                 "Draft build failed on the given solid.",
                 face=None,
