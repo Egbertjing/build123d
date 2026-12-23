@@ -91,7 +91,7 @@ from nanocct.BRepOffsetAPI import BRepOffsetAPI_MakeOffset
 from nanocct.BRepProj import BRepProj_Projection
 from nanocct.BRepTools import BRepTools, BRepTools_ReShape, BRepTools_WireExplorer
 from nanocct.ElCLib import ElCLib
-from nanocct.Extrema import Extrema_ExtPC
+from nanocct.Extrema import Extrema_ExtPC, Extrema_LocateExtPC
 from nanocct.GC import (
     GC_MakeArcOfCircle,
     GC_MakeArcOfEllipse,
@@ -5243,21 +5243,35 @@ class Wire(Mixin1D[TopoDS_Wire]):
 
         # Project to comp-curve parameter
         extrema = Extrema_ExtPC(target_pnt.to_pnt(), curve)
-        if not extrema.IsDone() or extrema.NbExt() == 0:
-            raise RuntimeError("Failed to find point on curve")
-
         min_dist = float("inf")
         closest_pnt = None
         closest_param = None
-        for i in range(1, extrema.NbExt() + 1):
-            dist = extrema.SquareDistance(i)
-            if dist < min_dist:
-                min_dist = dist
-                closest_pnt = extrema.Point(i).Value()
-                closest_param = extrema.Point(i).Parameter()
+        if extrema.IsDone():
+            for i in range(1, extrema.NbExt() + 1):
+                dist = extrema.SquareDistance(i)
+                if dist < min_dist:
+                    min_dist = dist
+                    closest_pnt = extrema.Point(i).Value()
+                    closest_param = extrema.Point(i).Parameter()
 
         if closest_pnt is None or (Vector(closest_pnt) - target_pnt).length > TOLERANCE:
-            raise RuntimeError("Failed to find point on curve")
+            # The projection can leave out a point on a straight edge shortly
+            # before a corner. The point is then looked for near where it is
+            # by length along the curve, which alone is not exact enough.
+            length = GCPnts_AbscissaPoint.Length_s(curve)
+            along = min(max(position, 0.0), 1.0)
+            if not self.is_forward:
+                along = 1.0 - along
+            near = GCPnts_AbscissaPoint(curve, along * length, curve.FirstParameter())
+            local = Extrema_LocateExtPC(
+                target_pnt.to_pnt(), curve, near.Parameter(), TOLERANCE
+            )
+            if not local.IsDone():
+                raise RuntimeError("Failed to find point on curve")
+            closest_pnt = local.Point().Value()
+            closest_param = local.Point().Parameter()
+            if (Vector(closest_pnt) - target_pnt).length > TOLERANCE:
+                raise RuntimeError("Failed to find point on curve")
 
         return tcast(float, closest_param)
 

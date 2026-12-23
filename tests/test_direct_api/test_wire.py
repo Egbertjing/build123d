@@ -388,6 +388,30 @@ class TestWire(unittest.TestCase):
             wire.location_at(0.2, frame_method=FrameMethod.CORRECTED, x_dir=(0, 0, 1)),
         )
 
+    def test_param_at_before_a_corner(self):
+        """A position on a straight edge shortly before a corner has a parameter"""
+        polygon = Wire.make_polygon([(0, 0), (10, 0), (10, 10), (0, 12)], close=False)
+        wires = {
+            "a rectangle": (Rectangle(10, 5).wire(), 5 / 30),
+            "a polygon": (polygon, 10 / polygon.length),
+            "a reversed polygon": (
+                Wire(TopoDS.Wire(polygon.wrapped.Reversed())),
+                10 / polygon.length,
+            ),
+        }
+        for name, (wire, corner) in wires.items():
+            curve = wire.geom_adaptor()
+            for before in (0.0001, 0.002, 0.004):
+                position = corner - before
+                with self.subTest(wire=name, before=before):
+                    found = Vector(curve.Value(wire.param_at(position)))
+                    self.assertAlmostEqual(found, wire @ position, 6)
+                    frame = wire.location_at(
+                        position, frame_method=FrameMethod.CORRECTED
+                    )
+                    self.assertAlmostEqual(frame.position, wire @ position, 6)
+                    self.assertAlmostEqual(Plane(frame).z_dir, wire % position, 6)
+
     def test_location_at_continuous_corners(self):
         """The CONTINUOUS frame turns at a corner to face along the next edge"""
 
@@ -1020,8 +1044,16 @@ class TestWireParamAtExceptions(unittest.TestCase):
         mock_extrema = MagicMock()
         mock_extrema.IsDone.return_value = True
         mock_extrema.NbExt.return_value = 0
+        # and the search near the point, which is tried next, to fail as well
+        mock_local = MagicMock()
+        mock_local.IsDone.return_value = False
 
-        with patch("build123d.topology.one_d.Extrema_ExtPC", return_value=mock_extrema):
+        with (
+            patch("build123d.topology.one_d.Extrema_ExtPC", return_value=mock_extrema),
+            patch(
+                "build123d.topology.one_d.Extrema_LocateExtPC", return_value=mock_local
+            ),
+        ):
             with self.assertRaises(RuntimeError) as ctx:
                 wire.param_at(0.5)
             self.assertIn("Failed to find point on curve", str(ctx.exception))
@@ -1040,8 +1072,17 @@ class TestWireParamAtExceptions(unittest.TestCase):
         mock_point.Parameter.return_value = 0.123
         mock_extrema.Point.return_value = mock_point
         mock_extrema.SquareDistance.return_value = 1000.0 * 1000.0
+        # and the search near the point, which is tried next, to be as far off
+        mock_local = MagicMock()
+        mock_local.IsDone.return_value = True
+        mock_local.Point.return_value = mock_point
 
-        with patch("build123d.topology.one_d.Extrema_ExtPC", return_value=mock_extrema):
+        with (
+            patch("build123d.topology.one_d.Extrema_ExtPC", return_value=mock_extrema),
+            patch(
+                "build123d.topology.one_d.Extrema_LocateExtPC", return_value=mock_local
+            ),
+        ):
             with self.assertRaises(RuntimeError) as ctx:
                 wire.param_at(0.5)
             self.assertIn("Failed to find point on curve", str(ctx.exception))
